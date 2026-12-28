@@ -7,7 +7,7 @@ const save = (k, v) => { try { localStorage.setItem('mp.' + k, JSON.stringify(v)
 
 const S = {
   marks: load('marks', []), trips: load('trips', []), route: load('route', []), zones: load('zones', []),
-  cur: load('cur', null), unit: load('unit', 'mph'), night: load('night', false)
+  cur: load('cur', null), dunit: load('dunit', 'm'), unit: load('unit', 'mph'), night: load('night', false)
 };
 let pos = null, follow = load('follow', true), target = null, mode = null, draft = [], fixes = [], inZone = false, drift = 0, wake = null, wind = null, audio = null;
 
@@ -104,6 +104,24 @@ async function keepAwake() { try { wake = await navigator.wakeLock?.request('scr
 addEventListener('pointerdown', () => { audio ??= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); if (!wake || wake.released) keepAwake(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
 
+/* ---------- depths ---------- */
+const depthM = m => parseFloat(String(m.name).replace(',', '.')) * (/ft/i.test(m.name) ? 0.3048 : 1);
+const depthColour = d => !(d >= 0) ? '#888' : d < 2 ? '#ff3b30' : d < 4 ? '#ff9500' : d < 7 ? '#ffe600' : d < 12 ? '#34c759' : '#3aa0ff';
+function depthSheet(at) {
+  sheet(`<h2>Depth here (${S.dunit})</h2><input id="dv" inputmode="decimal" placeholder="e.g. 4.5" autocomplete="off">
+    <div class="g"><button data-a="ok">Save depth</button><button data-a="unit">Use ${S.dunit === 'm' ? 'feet' : 'metres'}</button></div>`, {
+    ok: () => {
+      const v = parseFloat($('dv').value.replace(',', '.'));
+      if (!(v >= 0 && v < 100)) return say('Type the depth as a number');
+      S.marks.push({ ll: at, kind: 'depth', name: `${v} ${S.dunit}`, t: Date.now() });
+      save('marks', S.marks); close(); redraw(); say(`Saved ${v} ${S.dunit}`, 2000);
+    },
+    unit: () => { S.dunit = S.dunit === 'm' ? 'ft' : 'm'; save('dunit', S.dunit); depthSheet(at); }
+  });
+  $('dv').focus();
+  $('dv').onkeydown = e => e.key === 'Enter' && $('sheet').querySelector('[data-a=ok]').click();
+}
+
 /* ---------- drawing ---------- */
 const pin = (ll, emoji) => L.marker(ll, { icon: L.divIcon({ html: emoji, className: 'pin', iconSize: [28, 28] }) });
 function redraw() {
@@ -116,8 +134,10 @@ function redraw() {
     S.route.forEach((p, i) => L.circleMarker(p, { radius: 7, color: '#00e5ff' }).bindTooltip(String(i + 1), { permanent: true, className: 'lbl' }).addTo(layers));
   }
   for (const m of S.marks) {
-    const k = pin(m.ll, KINDS[m.kind]).on('click', () => mode ? tap({ latlng: k.getLatLng() }) : markSheet(m)).addTo(layers);
-    if (m.kind === 'depth') k.bindTooltip(esc(m.name), { permanent: true, direction: 'bottom', className: 'lbl' });
+    const depth = m.kind === 'depth';
+    const k = (depth ? L.circleMarker(m.ll, { radius: 6, color: '#000', weight: 1, fillColor: depthColour(depthM(m)), fillOpacity: 1, bubblingMouseEvents: false }) : pin(m.ll, KINDS[m.kind]))
+      .on('click', () => mode ? tap({ latlng: k.getLatLng() }) : markSheet(m)).addTo(layers);
+    if (depth && map.getZoom() >= 14) k.bindTooltip(esc(m.name), { permanent: true, direction: 'bottom', className: 'lbl' });
   }
   if (draft.length) L.polyline(draft, { color: '#fff', dashArray: '4' }).addTo(layers);
   if (target && pos) L.polyline([pos.ll, target.ll], { color: '#ffb000', dashArray: '2 8' }).addTo(layers);
@@ -221,7 +241,7 @@ function markSheet(m, fresh) {
     <input id="mn" placeholder="Name, fly, weight or depth" value="${esc(m.name)}">
     <div>${new Date(m.t).toLocaleString('en-GB')}${pos ? ' · ' + fmtM(metres(pos.ll, m.ll)) + ' away' : ''}</div>
     <div class="g"><button data-a="ok">Save</button><button data-a="go">Navigate here</button><button data-a="del">Delete</button></div>`, {
-    ok: () => { Object.assign(m, { kind: $('mk').value, name: $('mn').value }); if (fresh) S.marks.push(m); save('marks', S.marks); close(); redraw(); },
+    ok: () => { const kind = $('mk').value; let name = $('mn').value.trim(); if (kind === 'depth' && /^\d+([.,]\d+)?$/.test(name)) name += ' ' + S.dunit; Object.assign(m, { kind, name }); if (fresh) S.marks.push(m); save('marks', S.marks); close(); redraw(); },
     go: () => { target = { ll: m.ll, name: m.name || 'Mark' }; close(); navUpdate(); redraw(); },
     del: () => { if (!fresh && !confirm('Delete this mark?')) return; S.marks = S.marks.filter(x => x !== m); save('marks', S.marks); close(); redraw(); }
   });
@@ -253,6 +273,7 @@ function tap(e) {
   redraw();
 }
 map.on('click', tap);
+map.on('zoomend', redraw);
 map.on('contextmenu', e => { if (!mode) newMark([e.latlng.lat, e.latlng.lng], 'spot'); });
 map.on('dragstart', () => setFollow(false));
 function setFollow(v) {
@@ -383,6 +404,7 @@ $('rec').onclick = () => {
   save('cur', S.cur); recBtn(); tick(); redraw();
 };
 const recBtn = () => { $('rec').classList.toggle('on', !!S.cur); $('rec').textContent = S.cur ? 'Stop' : 'Record'; };
+$('depth').onclick = () => pos ? depthSheet(pos.ll) : say('No GPS fix yet. Use Menu, Mark on map.');
 $('mob').onclick = () => {
   if (!pos) return say('No GPS fix. Call 999 and ask for the emergency services.', 8000);
   const m = { ll: pos.ll, kind: 'mob', name: 'Man overboard', t: Date.now() };

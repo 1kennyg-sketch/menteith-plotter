@@ -21,8 +21,8 @@ body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(s
 #wx,#nav{font-size:13px;text-align:center;padding:3px 6px;color:var(--dim)}
 #nav{background:var(--hi);color:#000;font-weight:700;font-size:16px}
 #map{flex:1;min-height:0;background:#1d3b2a}
-#bar{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;padding:6px}
-button,.file{background:var(--btn);color:var(--fg);border:0;border-radius:10px;min-height:48px;font:600 14px system-ui;padding:6px;text-align:center}
+#bar{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;padding:6px}
+button,.file{background:var(--btn);color:var(--fg);border:0;border-radius:10px;min-height:48px;font:600 14px system-ui;padding:4px;text-align:center}
 button.on{background:var(--hi);color:#000}
 #mob{background:#c4161c;color:#fff}
 #msg{position:fixed;left:8px;right:8px;top:35%;z-index:1500;background:#000d;padding:14px;border-radius:10px;text-align:center;pointer-events:none}
@@ -54,6 +54,7 @@ body.night{filter:sepia(1) saturate(6) hue-rotate(-50deg) brightness(.6)}
  <button id="follow" class="on">Follow on</button>
  <button id="rec">Record</button>
  <button id="mark">Mark</button>
+ <button id="depth">Depth</button>
  <button id="menu">Menu</button>
  <button id="mob">MOB</button>
 </div>
