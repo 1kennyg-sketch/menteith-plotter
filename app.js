@@ -9,7 +9,7 @@ const S = {
   marks: load('marks', []), trips: load('trips', []), route: load('route', []), zones: load('zones', []),
   cur: load('cur', null), unit: load('unit', 'mph'), night: load('night', false)
 };
-let pos = null, follow = true, target = null, mode = null, draft = [], fixes = [], inZone = false, drift = 0, wake = null, wind = null, audio = null;
+let pos = null, follow = load('follow', true), target = null, mode = null, draft = [], fixes = [], inZone = false, drift = 0, wake = null, wind = null, audio = null;
 
 /* ---------- maths ---------- */
 const rad = d => d * Math.PI / 180, deg = r => (r * 180 / Math.PI + 360) % 360;
@@ -230,7 +230,7 @@ const newMark = (ll, kind = 'catch') => markSheet({ ll, kind, name: '', t: Date.
 
 /* tap-on-map tools */
 function setMode(m, hint) {
-  mode = m; draft = []; follow = false; $('follow').classList.remove('on'); close();
+  mode = m; draft = []; setFollow(false); close();
   $('menu').textContent = m ? 'Done' : 'Menu'; $('menu').classList.toggle('on', !!m);
   if (hint) say(hint, 6000);
   redraw();
@@ -254,7 +254,11 @@ function tap(e) {
 }
 map.on('click', tap);
 map.on('contextmenu', e => { if (!mode) newMark([e.latlng.lat, e.latlng.lng], 'spot'); });
-map.on('dragstart', () => { follow = false; $('follow').classList.remove('on'); });
+map.on('dragstart', () => setFollow(false));
+function setFollow(v) {
+  follow = v; save('follow', v);
+  $('follow').classList.toggle('on', v); $('follow').textContent = v ? 'Follow on' : 'Follow off';
+}
 
 /* your own depth chart: a scanned map, lined up by two matching points */
 let scan = null, align = null;
@@ -356,7 +360,7 @@ function menu() {
     unit: () => { S.unit = { mph: 'kn', kn: 'km/h', 'km/h': 'mph' }[S.unit]; save('unit', S.unit); tick(); menu(); },
     fade: () => { if (!scan) return say('No depth chart added yet'); const o = { 0.3: 0.6, 0.6: 0.9, 0.9: 0, 0: 0.3 }[scan.options.opacity] ?? 0.6; scan.setOpacity(o); scanStore().then(d => scanStore({ ...d, opacity: o })); },
     night: () => { S.night = !S.night; save('night', S.night); document.body.classList.toggle('night', S.night); },
-    compass: () => { follow = false; $('follow').classList.remove('on'); map.setView(LAKE, 15); close(); },
+    compass: () => { setFollow(false); map.setView(LAKE, 15); close(); },
     gpx,
     backup: () => download('menteith-backup.json', JSON.stringify({ marks: S.marks, trips: S.trips, route: S.route, zones: S.zones }), 'application/json'),
     clear: () => { if (confirm('Remove the route and all keep-out zones?')) { S.route = []; S.zones = []; target = null; save('route', []); save('zones', []); navUpdate(); redraw(); } }
@@ -367,7 +371,7 @@ function menu() {
 
 /* ---------- buttons ---------- */
 $('menu').onclick = () => mode ? finishMode() : menu();
-$('follow').onclick = () => { follow = true; $('follow').classList.add('on'); if (pos) map.setView(pos.ll, 16); else map.setView(LAKE, 14); };
+$('follow').onclick = () => { setFollow(!follow); if (follow && pos) map.setView(pos.ll, 16); };
 $('mark').onclick = () => pos ? newMark(pos.ll) : say('No GPS fix yet. Use Menu, Mark on map.');
 $('rec').onclick = () => {
   if (!S.cur) { S.cur = { start: Date.now(), pts: [], dist: 0, max: 0 }; say('Recording. Keep the app open with the screen on.'); }
@@ -382,13 +386,13 @@ const recBtn = () => { $('rec').classList.toggle('on', !!S.cur); $('rec').textCo
 $('mob').onclick = () => {
   if (!pos) return say('No GPS fix. Call 999 and ask for the emergency services.', 8000);
   const m = { ll: pos.ll, kind: 'mob', name: 'Man overboard', t: Date.now() };
-  S.marks.push(m); save('marks', S.marks); target = { ll: m.ll, name: 'MOB' }; follow = true; beep(); navUpdate(); redraw();
+  S.marks.push(m); save('marks', S.marks); target = { ll: m.ll, name: 'MOB' }; setFollow(true); map.setView(m.ll, 16); beep(); navUpdate(); redraw();
   say('Position marked. Shout for help. Emergency: 999', 8000);
 };
 
 /* ---------- start ---------- */
 document.body.classList.toggle('night', S.night);
-recBtn(); tick(); redraw(); getLake(); getWind();
+setFollow(follow); recBtn(); tick(); redraw(); getLake(); getWind();
 scanStore().then(showScan).catch(() => {});
 if (navigator.geolocation) navigator.geolocation.watchPosition(onFix, e => { if (e.code === 1) $('wx').textContent = 'Location is blocked. Allow it in your phone settings.'; else if (!pos) $('wx').textContent = 'Searching for GPS…'; }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
 else say('This browser has no GPS support');
